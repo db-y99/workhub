@@ -16,7 +16,7 @@ import { formatDate, stripHtml } from "@/lib/functions";
 import { REQUEST_STATUS } from "@/lib/constants";
 import { useAuth } from "@/lib/contexts/auth-context";
 import { PERMISSIONS } from "@/constants/permissions";
-import { Paperclip, ExternalLink, Undo2 } from "lucide-react";
+import { Paperclip, ExternalLink, Undo2, Pencil } from "lucide-react";
 import { Link } from "@heroui/link";
 import { addToast } from "@heroui/toast";
 import { RequestActorFields } from "@/components/requests/request-actor-fields";
@@ -33,6 +33,7 @@ type TRequestDetailModalProps = {
   onClose: () => void;
   request: TApproveRequestItem;
   onUpdate: () => void;
+  onEdit: () => void;
 };
 
 export function RequestDetailModal({
@@ -40,11 +41,16 @@ export function RequestDetailModal({
   onClose,
   request,
   onUpdate,
+  onEdit,
 }: TRequestDetailModalProps) {
   const { hasPermission, currentUser, isAdmin } = useAuth();
   const canApprove = hasPermission(PERMISSIONS.APPROVE_APPROVE);
   const isOwner = currentUser?.id === request?.requested_by;
   const canManageOwn = isAdmin || isOwner;
+  const canReviseOwn =
+    isOwner &&
+    (request?.status === REQUEST_STATUS.PENDING ||
+      request?.status === REQUEST_STATUS.ON_HOLD);
   const [isPending, startTransition] = useTransition();
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [confirmStatus, setConfirmStatus] =
@@ -371,10 +377,31 @@ export function RequestDetailModal({
                   )}
               </div>
             </ModalBody>
-            <ModalFooter>
+            <ModalFooter className="flex-wrap gap-2">
               <Button color="danger" variant="light" onPress={onClose}>
                 Đóng
               </Button>
+              {canReviseOwn && (
+                <>
+                  <Button
+                    variant="flat"
+                    isDisabled={isPending}
+                    startContent={<Pencil size={16} />}
+                    onPress={onEdit}
+                  >
+                    Sửa
+                  </Button>
+                  <Button
+                    color="danger"
+                    variant="flat"
+                    isDisabled={isPending}
+                    isLoading={loadingAction === REQUEST_STATUS.CANCELLED}
+                    onPress={() => setConfirmStatus(REQUEST_STATUS.CANCELLED)}
+                  >
+                    Hủy yêu cầu
+                  </Button>
+                </>
+              )}
               {canApprove &&
                 (request.status === REQUEST_STATUS.PENDING ||
                   request.status === REQUEST_STATUS.ON_HOLD) && (

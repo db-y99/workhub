@@ -12,6 +12,7 @@ export const ERROR_MESSAGES = {
   CANNOT_APPROVE_OWN_REQUEST: "Bạn không thể duyệt yêu cầu của chính mình",
   STATUS_CHANGE_NOT_ALLOWED: "Bạn không có quyền thực hiện thao tác này",
   INVALID_STATUS_TRANSITION: "Không thể chuyển sang trạng thái này",
+  REQUEST_NOT_EDITABLE: "Chỉ sửa được yêu cầu đang chờ duyệt hoặc chờ xem xét",
 
   // Profile - validation
   FULL_NAME_REQUIRED: "Họ tên là bắt buộc",

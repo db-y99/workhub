@@ -53,4 +53,11 @@ export const REQUEST_STATUS_CONFIRM = {
     confirmLabel: "Chờ xem xét",
     confirmColor: "default",
   },
+  [REQUEST_STATUS.CANCELLED]: {
+    title: "Xác nhận hủy yêu cầu",
+    actionLabel: "hủy",
+    confirmLabel: "Hủy yêu cầu",
+    confirmColor: "danger",
+    dismissLabel: "Không hủy",
+  },
 } as const;

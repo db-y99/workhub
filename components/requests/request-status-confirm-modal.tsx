@@ -69,7 +69,7 @@ export function RequestStatusConfirmModal({
                 variant="light"
                 onPress={onClose}
               >
-                Hủy
+                {"dismissLabel" in config ? config.dismissLabel : "Hủy"}
               </Button>
               <Button
                 color={config.confirmColor}

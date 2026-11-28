@@ -294,17 +294,28 @@ export async function createRequest(
   }
 }
 
+type TRequestAttachmentInput = {
+  name: string;
+  fileId?: string;
+  url?: string;
+  size?: number;
+};
+
 /**
- * Update a request
+ * Người tạo sửa yêu cầu khi còn chờ duyệt hoặc chờ xem xét.
  */
 export async function updateRequest(
   id: string,
   data: {
-    title?: string;
-    department_id?: string;
+    title: string;
     description?: string;
     cc_emails?: string[];
-    attachments?: TAttachment[];
+    attachments?: TRequestAttachmentInput[];
+    purpose: string;
+    purchase_place: string;
+    payment_amount: number | string;
+    has_amount_variance: boolean;
+    amount_variance_note?: string;
   }
 ) {
   try {
@@ -317,7 +328,7 @@ export async function updateRequest(
 
     const { data: existing } = await supabase
       .from("requests")
-      .select("id, requested_by")
+      .select("id, requested_by, status")
       .eq("id", id)
       .is("deleted_at", null)
       .single();
@@ -326,39 +337,69 @@ export async function updateRequest(
       return { error: "Yêu cầu không tồn tại" };
     }
 
-    const permissions = await getPermissionsByUserId(user.id);
-    const canCreate = permissions.includes(PERMISSIONS.APPROVE_CREATE);
-    const isOwner = existing.requested_by === user.id;
-    if (!isOwner && !canCreate) {
+    if (existing.requested_by !== user.id) {
       return { error: ERROR_MESSAGES.PERMISSION_DENIED };
     }
 
-    const updateData: Record<string, unknown> = {};
+    const canEdit =
+      existing.status === REQUEST_STATUS.PENDING ||
+      existing.status === REQUEST_STATUS.ON_HOLD;
+    if (!canEdit) {
+      return { error: ERROR_MESSAGES.REQUEST_NOT_EDITABLE };
+    }
 
-    if (data.title !== undefined) {
-      updateData.title = data.title.trim();
+    const title = data.title.trim();
+    if (!title) {
+      return { error: "Vui lòng nhập tiêu đề" };
     }
-    if (data.department_id !== undefined) {
-      updateData.department_id = data.department_id;
+
+    const description = data.description?.trim() ?? "";
+    if (!stripHtml(description)) {
+      return { error: "Vui lòng nhập nội dung chi tiết" };
     }
-    if (data.description !== undefined) {
-      updateData.description = data.description.trim() || null;
+
+    const paymentParsed = CreateRequestPaymentSchema.safeParse({
+      purpose: data.purpose,
+      purchase_place: data.purchase_place,
+      payment_amount: data.payment_amount,
+      has_amount_variance: data.has_amount_variance,
+      amount_variance_note: data.amount_variance_note ?? "",
+    });
+
+    if (!paymentParsed.success) {
+      return {
+        error: paymentParsed.error.issues[0]?.message ?? "Dữ liệu thanh toán không hợp lệ",
+      };
     }
-    if (data.cc_emails !== undefined) {
-      updateData.cc_emails =
-        data.cc_emails.filter(
-          (e) => typeof e === "string" && e.trim().length > 0
-        ) ?? [];
-    }
-    if (data.attachments !== undefined) {
-      updateData.attachments = data.attachments;
-    }
+
+    const payment = paymentParsed.data;
+    const amountVarianceNoteToSave = payment.has_amount_variance
+      ? payment.amount_variance_note
+      : null;
+    const ccEmails = (data.cc_emails ?? []).filter(
+      (email) => typeof email === "string" && email.trim().length > 0
+    );
+    const attachments = (data.attachments ?? []).filter(
+      (attachment) =>
+        attachment.name.trim().length > 0 &&
+        (Boolean(attachment.fileId) || Boolean(attachment.url))
+    );
 
     const { data: updatedRequest, error } = await supabase
       .from("requests")
-      .update(updateData)
+      .update({
+        title,
+        description,
+        purpose: payment.purpose,
+        purchase_place: payment.purchase_place,
+        payment_amount: payment.payment_amount,
+        amount_variance_note: amountVarianceNoteToSave,
+        cc_emails: ccEmails,
+        attachments: attachments.length > 0 ? attachments : null,
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", id)
-      .select()
+      .select("id, title, status")
       .single();
 
     if (error) {
@@ -432,6 +473,10 @@ export async function updateRequestStatus(
     const isRevertApproval =
       currentStatus === REQUEST_STATUS.APPROVED &&
       status === REQUEST_STATUS.PENDING;
+    const isCancelOwnRequest =
+      status === REQUEST_STATUS.CANCELLED &&
+      (currentStatus === REQUEST_STATUS.PENDING ||
+        currentStatus === REQUEST_STATUS.ON_HOLD);
 
     if (isApproveOrRejectFromPending || isDeferToOnHold || isRevertApproval) {
       if (!canApprove) {
@@ -446,6 +491,10 @@ export async function updateRequestStatus(
       }
     } else if (isResubmitToPending) {
       if (!isOwner && !canApprove) {
+        return { error: ERROR_MESSAGES.STATUS_CHANGE_NOT_ALLOWED };
+      }
+    } else if (isCancelOwnRequest) {
+      if (!isOwner) {
         return { error: ERROR_MESSAGES.STATUS_CHANGE_NOT_ALLOWED };
       }
     } else {

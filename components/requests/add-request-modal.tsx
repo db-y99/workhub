@@ -16,7 +16,8 @@ import { Input, Textarea } from "@heroui/input";
 import { Checkbox } from "@heroui/checkbox";
 import { Chip } from "@heroui/chip";
 import { Spinner } from "@heroui/spinner";
-import { createRequest } from "@/lib/actions/requests";
+import { createRequest, updateRequest } from "@/lib/actions/requests";
+import type { TApproveRequestItem } from "@/types/approve.types";
 import { DEPARTMENT_CODES } from "@/constants/departments";
 import {
   DEFAULT_REQUEST_CC_EMAILS,
@@ -25,7 +26,7 @@ import {
 } from "@/constants/requests";
 import { USER_STATUS } from "@/lib/constants";
 import { formatCurrencyInput, parseCurrencyInput } from "@/lib/functions";
-import { Plus, X, Send, Trash2, Search } from "lucide-react";
+import { Plus, X, Send, Trash2, Search, Pencil } from "lucide-react";
 
 const TiptapRichEditor = dynamic(
   () => import("./tiptap-rich-editor.client").then((mod) => ({ default: mod.TiptapRichEditor })),
@@ -42,11 +43,19 @@ type TProfilesResponse = { employees?: TEmployee[] };
 type TDepartmentOption = { id: string; name: string; code: string };
 type TDepartmentsResponse = { departments?: TDepartmentOption[] };
 
+type TKeptAttachment = {
+  name: string;
+  fileId?: string;
+  url?: string;
+  size?: number;
+};
+
 interface AddRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   departments?: unknown[];
   onSuccess: () => void;
+  requestToEdit?: TApproveRequestItem | null;
 }
 
 const uniqueEmails = (emails: string[]): string[] => {
@@ -85,6 +94,45 @@ const createEmptyRequestForm = (ccEmails: string[]): TAddRequestForm => ({
   hasAmountVariance: false,
   amountVarianceNote: "",
 });
+
+const toPaymentAmountInput = (value: number | string | null | undefined): string => {
+  if (value == null || value === "") return "";
+  const amount =
+    typeof value === "number" ? value : Number(String(value).replace(/[^\d]/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return "";
+  return formatCurrencyInput(amount);
+};
+
+const formFromRequest = (request: TApproveRequestItem): TAddRequestForm => {
+  const varianceNote = request.amount_variance_note?.trim() ?? "";
+  return {
+    title: request.title ?? "",
+    ccEmails: request.cc_emails ?? [],
+    description: request.description ?? "",
+    purpose: request.purpose ?? "",
+    purchasePlace: request.purchase_place ?? "",
+    paymentAmount: toPaymentAmountInput(request.payment_amount),
+    hasAmountVariance: varianceNote.length > 0,
+    amountVarianceNote: varianceNote,
+  };
+};
+
+const keptAttachmentsFromRequest = (
+  attachments: TApproveRequestItem["attachments"]
+): TKeptAttachment[] => {
+  if (!attachments) return [];
+  return attachments.flatMap((attachment) => {
+    if (!attachment.fileId && !attachment.url) return [];
+    return [
+      {
+        name: attachment.name?.trim() || attachment.url || "File đính kèm",
+        fileId: attachment.fileId,
+        url: attachment.url,
+        size: attachment.size,
+      },
+    ];
+  });
+};
 
 async function fetchDefaultCcEmails(): Promise<string[]> {
   const deptRes = await fetch("/api/departments?limit=200", {
@@ -275,32 +323,39 @@ export function AddRequestModal({
   isOpen,
   onClose,
   onSuccess,
+  requestToEdit = null,
 }: AddRequestModalProps) {
+  const isEditing = Boolean(requestToEdit);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [formData, setFormData] = useState<TAddRequestForm>(() =>
-    createEmptyRequestForm([...DEFAULT_REQUEST_CC_EMAILS])
+    requestToEdit
+      ? formFromRequest(requestToEdit)
+      : createEmptyRequestForm([...DEFAULT_REQUEST_CC_EMAILS])
   );
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [keptAttachments, setKeptAttachments] = useState<TKeptAttachment[]>(() =>
+    keptAttachmentsFromRequest(requestToEdit?.attachments)
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const didInitCcRef = useRef(false);
+  const didInitCcRef = useRef(isEditing);
 
   const { data: defaultCcEmails, isLoading: isLoadingDefaultCc } = useSWR(
     isOpen ? "default-request-cc-emails" : null,
     fetchDefaultCcEmails,
     { revalidateOnFocus: false }
   );
-  const isCcInitializing = isOpen && (isLoadingDefaultCc || !defaultCcEmails);
+  const isCcInitializing =
+    !isEditing && isOpen && (isLoadingDefaultCc || !defaultCcEmails);
 
   useEffect(() => {
-    if (!isOpen) {
-      didInitCcRef.current = false;
+    if (!isOpen || isEditing) {
       return;
     }
     if (!defaultCcEmails || didInitCcRef.current) return;
     setFormData((prev) => ({ ...prev, ccEmails: defaultCcEmails }));
     didInitCcRef.current = true;
-  }, [isOpen, defaultCcEmails]);
+  }, [isOpen, isEditing, defaultCcEmails]);
 
   const isEmptyHtml = (html: string) => {
     const tmp = document.createElement("div");
@@ -390,7 +445,22 @@ export function AddRequestModal({
         formDataToSend.append("attachments", JSON.stringify(attachments));
       }
 
-      const result = await createRequest(formDataToSend);
+      const result = requestToEdit
+        ? await updateRequest(requestToEdit.id, {
+            title,
+            description,
+            cc_emails: formData.ccEmails,
+            purpose,
+            purchase_place: purchasePlace,
+            payment_amount: paymentAmount,
+            has_amount_variance: formData.hasAmountVariance,
+            amount_variance_note: amountVarianceNote,
+            attachments: [
+              ...keptAttachments,
+              ...attachments,
+            ],
+          })
+        : await createRequest(formDataToSend);
 
       if (result.error) {
         setError(result.error);
@@ -400,6 +470,7 @@ export function AddRequestModal({
       if (result.success) {
         setFormData(createEmptyRequestForm([...DEFAULT_REQUEST_CC_EMAILS]));
         setSelectedFiles([]);
+        setKeptAttachments([]);
         onSuccess();
         onClose();
       }
@@ -407,10 +478,16 @@ export function AddRequestModal({
   };
 
   const handleClose = () => {
+    if (isPending) return;
     setFormData(createEmptyRequestForm([...DEFAULT_REQUEST_CC_EMAILS]));
     setSelectedFiles([]);
+    setKeptAttachments([]);
     setError(null);
     onClose();
+  };
+
+  const handleRemoveKeptAttachment = (index: number) => {
+    setKeptAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -455,8 +532,10 @@ export function AddRequestModal({
           <>
             <ModalHeader className="flex flex-row items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Plus className="w-6 h-6" />
-                <h2 className="text-xl font-bold">Tạo Yêu Cầu Mới</h2>
+                {isEditing ? <Pencil className="w-6 h-6" /> : <Plus className="w-6 h-6" />}
+                <h2 className="text-xl font-bold">
+                  {isEditing ? "Sửa yêu cầu" : "Tạo Yêu Cầu Mới"}
+                </h2>
               </div>
               <Button
                 isIconOnly
@@ -603,12 +682,41 @@ export function AddRequestModal({
                       >
                         Chọn file
                       </Button>
-                      {selectedFiles.length === 0 && (
+                      {selectedFiles.length === 0 && keptAttachments.length === 0 && (
                         <span className="text-sm text-default-500">
                           Chưa chọn file
                         </span>
                       )}
                     </div>
+                    {keptAttachments.length > 0 && (
+                      <ul className="list-none p-3 rounded-lg bg-default-100 dark:bg-default-50/50 space-y-1.5 max-h-40 overflow-y-auto">
+                        {keptAttachments.map((file, index) => (
+                          <li
+                            key={`${file.fileId ?? file.url ?? file.name}-${index}`}
+                            className="text-sm text-foreground flex items-center gap-2 py-1 px-2 rounded bg-background/80"
+                            title={file.name}
+                          >
+                            <span className="truncate flex-1">{file.name}</span>
+                            {file.size != null ? (
+                              <span className="text-default-500 shrink-0">
+                                ({(file.size / 1024).toFixed(1)} KB)
+                              </span>
+                            ) : null}
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              variant="light"
+                              color="danger"
+                              aria-label="Xóa file"
+                              onPress={() => handleRemoveKeptAttachment(index)}
+                              className="shrink-0 min-w-8 w-8"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {selectedFiles.length > 0 && (
                       <ul className="list-none p-3 rounded-lg bg-default-100 dark:bg-default-50/50 space-y-1.5 max-h-40 overflow-y-auto">
                         {selectedFiles.map((f, i) => (
@@ -655,7 +763,7 @@ export function AddRequestModal({
                 isLoading={isPending}
                 onPress={handleSubmit}
               >
-                Gửi Yêu Cầu
+                {isEditing ? "Lưu thay đổi" : "Gửi Yêu Cầu"}
               </Button>
             </ModalFooter>
           </>

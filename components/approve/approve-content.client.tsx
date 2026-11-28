@@ -85,6 +85,8 @@ export default function ApproveContent() {
   );
   const [selectedRequest, setSelectedRequest] =
     useState<TApproveRequestItem | null>(null);
+  const [editingRequest, setEditingRequest] =
+    useState<TApproveRequestItem | null>(null);
   const { isOpen, onOpen, onClose } = useDisclosure();
   const { hasPermission } = useAuth();
   const canViewBulletins = hasPermission(PERMISSIONS.BULLETINS_VIEW);
@@ -276,7 +278,10 @@ export default function ApproveContent() {
                       color="primary"
                       size="md"
                       startContent={<Plus className="text-white" size={18} />}
-                      onPress={onAddOpen}
+                      onPress={() => {
+                        setEditingRequest(null);
+                        onAddOpen();
+                      }}
                     >
                       Thêm yêu cầu
                     </Button>
@@ -607,7 +612,10 @@ export default function ApproveContent() {
                           color="primary"
                           size="sm"
                           startContent={<Plus size={16} />}
-                          onPress={onAddOpen}
+                          onPress={() => {
+                        setEditingRequest(null);
+                        onAddOpen();
+                      }}
                         >
                           Thêm yêu cầu đầu tiên
                         </Button>)
@@ -846,6 +854,11 @@ export default function ApproveContent() {
               onClose={onClose}
               request={selectedRequest}
               onUpdate={mutate}
+              onEdit={() => {
+                setEditingRequest(selectedRequest);
+                onClose();
+                onAddOpen();
+              }}
             />
           )
         }
@@ -854,9 +867,13 @@ export default function ApproveContent() {
           isAddOpen && (
             <AddRequestModal
               isOpen={isAddOpen}
-              onClose={onAddClose}
+              onClose={() => {
+                setEditingRequest(null);
+                onAddClose();
+              }}
               departments={departments}
               onSuccess={mutate}
+              requestToEdit={editingRequest}
             />
           )
         }
