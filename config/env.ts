@@ -40,6 +40,7 @@ const EnvSchema = z.object({
   // CMS API
   CMS_API_URL: z.string().url().optional(),
   CMS_API_LOGIN: z.string().optional(),
+  CMS_API_ORIGIN: z.string().url().optional(),
 });
 
 type EnvOutput = z.infer<typeof EnvSchema>;
@@ -66,6 +67,7 @@ const envInput = {
   VISION_OCR_FOLDER_ID: process.env.VISION_OCR_FOLDER_ID,
   CMS_API_URL: process.env.CMS_API_URL,
   CMS_API_LOGIN: process.env.CMS_API_LOGIN,
+  CMS_API_ORIGIN: process.env.CMS_API_ORIGIN,
 };
 
 let parsed: EnvOutput;
@@ -107,6 +109,7 @@ try {
     VISION_OCR_FOLDER_ID: process.env.VISION_OCR_FOLDER_ID,
     CMS_API_URL: process.env.CMS_API_URL,
     CMS_API_LOGIN: process.env.CMS_API_LOGIN,
+    CMS_API_ORIGIN: process.env.CMS_API_ORIGIN,
   } as EnvOutput;
 }
 

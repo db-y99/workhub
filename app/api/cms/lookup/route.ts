@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-auth";
-import { env } from "@/config/env";
+import {
+  buildCmsFileProxyUrl,
+  cmsFetch,
+  getCmsApiBaseUrl,
+  getCmsApiLogin,
+  sanitizeCmsFileName,
+} from "@/lib/cms-api";
 import type { LookupResponse } from "./types";
 
 const APPLICATION_VALUES = [
@@ -44,7 +50,7 @@ const COLLATERAL_DETAIL_VALUES = [
 async function fetchApplication(baseUrl: string, login: string, code: string) {
   const filter = encodeURIComponent(JSON.stringify({ code }));
   const url = `${baseUrl}/data/Application/?sort=-id&page=-1&login=${login}&values=${APPLICATION_VALUES}&filter=${filter}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await cmsFetch(url);
   if (!res.ok) throw new Error(`Application API lỗi: ${res.status}`);
   return res.json();
 }
@@ -56,7 +62,7 @@ async function fetchLoan(baseUrl: string, login: string, applicationCode: string
     application__code: applicationCode,
   }));
   const url = `${baseUrl}/data/Loan/?filter=${filter}&sort=-id&login=${login}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await cmsFetch(url);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     console.error("[fetchLoan] Error body:", body);
@@ -68,7 +74,7 @@ async function fetchLoan(baseUrl: string, login: string, applicationCode: string
 async function fetchCollateral(baseUrl: string, login: string, loanId: number | string) {
   const filter = encodeURIComponent(JSON.stringify({ loan: loanId }));
   const url = `${baseUrl}/data/Loan_Collateral/?values=${COLLATERAL_VALUES}&filter=${filter}&login=${login}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await cmsFetch(url);
   if (!res.ok) throw new Error(`Collateral API lỗi: ${res.status}`);
   return res.json();
 }
@@ -76,7 +82,7 @@ async function fetchCollateral(baseUrl: string, login: string, loanId: number | 
 async function fetchCollateralDetail(baseUrl: string, login: string, collateralCode: string) {
   const filter = encodeURIComponent(JSON.stringify({ code: collateralCode }));
   const url = `${baseUrl}/data/Collateral/?login=${login}&sort=id&filter=${filter}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await cmsFetch(url);
   if (!res.ok) throw new Error(`Collateral detail API lỗi: ${res.status}`);
   return res.json();
 }
@@ -90,7 +96,7 @@ const APPLICATION_FILE_VALUES = [
 async function fetchApplicationFiles(baseUrl: string, login: string, applicationId: number | string) {
   const filter = encodeURIComponent(JSON.stringify({ ref: applicationId }));
   const url = `${baseUrl}/data/Application_File/?values=${APPLICATION_FILE_VALUES}&filter=${filter}&login=${login}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await cmsFetch(url);
   if (!res.ok) throw new Error(`Application_File API lỗi: ${res.status}`);
   return res.json();
 }
@@ -98,7 +104,7 @@ async function fetchApplicationFiles(baseUrl: string, login: string, application
 async function fetchCustomer(baseUrl: string, login: string, customerId: number | string) {
   const filter = encodeURIComponent(JSON.stringify({ id: customerId }));
   const url = `${baseUrl}/data/Customer/?sort=-id&login=${login}&filter=${filter}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await cmsFetch(url);
   if (!res.ok) throw new Error(`Customer API lỗi: ${res.status}`);
   return res.json();
 }
@@ -115,8 +121,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Thiếu mã hồ sơ" }, { status: 400 });
     }
 
-    const cmsUrl = env.CMS_API_URL;
-    const login = env.CMS_API_LOGIN ?? "372";
+    const cmsUrl = getCmsApiBaseUrl();
+    const login = getCmsApiLogin();
 
     if (!cmsUrl) {
       return NextResponse.json({ error: "CMS_API_URL chưa được cấu hình" }, { status: 500 });
@@ -165,9 +171,11 @@ export async function GET(request: Request) {
       ) ?? null,
       cccdFrontUrl: (() => {
         const f = (applicationFilesData?.rows ?? []).find(
-          (f: { file__doc_type__code: string }) => f.file__doc_type__code === "cccd-mt"
+          (row: { file__doc_type__code: string; file__file?: string }) =>
+            row.file__doc_type__code === "cccd-mt"
         );
-        return f ? `${cmsUrl}/static/files/${f.file__file}` : null;
+        const fileName = sanitizeCmsFileName(f?.file__file ?? null);
+        return fileName ? buildCmsFileProxyUrl(fileName) : null;
       })(),
     });
   } catch (error) {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-auth";
-import { env } from "@/config/env";
+import { cmsFetch, getCmsApiBaseUrl, getCmsApiLogin } from "@/lib/cms-api";
 
 const CMS_VALUES = [
   "id", "approve_amount", "approve_term", "note", "loanapp__code",
@@ -29,8 +29,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Thiếu mã hồ sơ" }, { status: 400 });
     }
 
-    const cmsUrl = env.CMS_API_URL;
-    const login = env.CMS_API_LOGIN ?? "372";
+    const cmsUrl = getCmsApiBaseUrl();
+    const login = getCmsApiLogin();
 
     if (!cmsUrl) {
       return NextResponse.json({ error: "CMS_API_URL chưa được cấu hình" }, { status: 500 });
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const filter = JSON.stringify({ code });
     const url = `${cmsUrl}/data/Application/?sort=-id&page=-1&login=${login}&values=${CMS_VALUES}&filter=${encodeURIComponent(filter)}`;
 
-    const res = await fetch(url, { cache: "no-store" });
+    const res = await cmsFetch(url);
 
     if (!res.ok) {
       return NextResponse.json({ error: `CMS trả về lỗi: ${res.status}` }, { status: res.status });
