@@ -40,6 +40,7 @@ import { EditResourceModal } from "@/components/company-resources/edit-resource-
 import { DeleteResourceModal } from "@/components/company-resources/delete-resource-modal";
 import { ResourceNotesModal } from "@/components/company-resources/resource-notes-modal";
 import { ResourceDetailModal } from "@/components/company-resources/resource-detail-modal";
+import { ExportResourcesButton } from "@/components/company-resources/export-resources-button.client";
 import { highlightSearchText } from "@/lib/utils/highlight-text";
 import { useAuth } from "@/lib/contexts/auth-context";
 import { PERMISSIONS } from "@/constants/permissions";
@@ -220,6 +221,11 @@ export function CompanyResourcesContent() {
               </p>
             </div>
             <div className="flex gap-2">
+              <ExportResourcesButton
+                search={debouncedSearch}
+                filterType={filterType}
+                isDisabled={loading}
+              />
               {canCreate && (
                 <Button color="primary" size="sm" startContent={<Plus size={18} />} onPress={onAddModalOpen}>
                   Thêm tài nguyên
